@@ -109,14 +109,19 @@ function computeAssetReturn(
 
   let crisisAdjustment = 0;
   if ((macro === 'CRISIS' || macro === 'RECESSION') && baseReturn < 0) {
-    crisisAdjustment = baseReturn * asset.crisisSensitivity * -0.5;
+    crisisAdjustment = baseReturn * asset.crisisSensitivity * 0.5;
   }
 
   const scenarioBonus = scenarioSectorBonus?.[asset.sector] ?? 0;
   const decisionBonus = decisionModifiers?.[asset.sector] ?? 0;
 
+  const sectorBaseReturn =
+    macro === 'INFLATION_SHOCK' && baseReturn < 0 && asset.sector === 'COMMODITY'
+      ? Math.abs(baseReturn) * 0.5
+      : baseReturn * sectorMultiplier;
+
   const rawReturn =
-    baseReturn * sectorMultiplier +
+    sectorBaseReturn +
     eventModifier +
     volatilityRandom +
     crisisAdjustment +
@@ -162,6 +167,10 @@ function computeDiversificationPenalty(
     sectorWeights[asset.sector] = (sectorWeights[asset.sector] ?? 0) + h.valueAtStart / totalValue;
   }
 
+  const sectorCount = Object.keys(sectorWeights).length;
+  const weightsList = Object.values(sectorWeights) as number[];
+  const maxWeight = weightsList.length > 0 ? Math.max(...weightsList) : 0;
+
   let penalty = 0;
   for (const rule of CONCENTRATION_PENALTIES) {
     if (!rule.macroStates.includes(macro)) continue;
@@ -171,8 +180,8 @@ function computeDiversificationPenalty(
         penalty += rule.penalty;
       }
     } else if (rule.sectorThreshold) {
-      const maxWeight = Math.max(...Object.values(sectorWeights));
-      if (maxWeight >= rule.sectorThreshold) {
+      const isSingleSectorRule = rule.sectorThreshold >= 1.0;
+      if (isSingleSectorRule ? sectorCount === 1 : maxWeight >= rule.sectorThreshold - 1e-9) {
         penalty += rule.penalty;
       }
     }
@@ -225,6 +234,9 @@ function detectLiquidations(
         reason: macro === 'CRISIS'
           ? `Margin call: ${sector} sektor moodustab ${(weight * 100).toFixed(0)}% portfellist kriisi ajal`
           : `Riskijuhtimise müük: ${sector} sektor on liiga kontsentreeritud languses`,
+        reasonEn: macro === 'CRISIS'
+          ? `Margin call: ${sector} sector accounts for ${(weight * 100).toFixed(0)}% of the portfolio during a crisis`
+          : `Risk-management sale: ${sector} sector is overly concentrated during a downturn`,
       });
     }
   }
@@ -294,6 +306,7 @@ export function simulateYear(input: SimulateYearInput): SimulateYearOutput {
   const events = selectEvents(rng, macroState);
 
   // 3. Forced liquidation check (before returns)
+  const preLiquidationTotal = holdings.reduce((s, h) => s + h.valueAtStart, 0);
   const liquidationEvents = detectLiquidations(holdings, assets, macroState);
 
   // 4. Apply liquidations
@@ -301,7 +314,11 @@ export function simulateYear(input: SimulateYearInput): SimulateYearOutput {
   for (const liq of liquidationEvents) {
     const holding = updatedHoldings.find(h => h.assetId === liq.assetId);
     if (holding) {
-      holding.valueAtStart = Math.max(0, holding.valueAtStart - liq.valueLost);
+      const before = holding.valueAtStart;
+      holding.valueAtStart = Math.max(0, before - liq.valueLost);
+      if (holding.costBasis !== undefined && before > 0) {
+        holding.costBasis = holding.costBasis * (holding.valueAtStart / before);
+      }
     }
   }
 
@@ -320,7 +337,6 @@ export function simulateYear(input: SimulateYearInput): SimulateYearOutput {
   const { penalty: divPenalty, sectorWeights } = computeDiversificationPenalty(updatedHoldings, assets, macroState);
 
   // 7. Apply returns
-  const previousTotal = updatedHoldings.reduce((s, h) => s + h.valueAtStart, 0);
   let totalPortfolioValue = 0;
   let totalDividends = 0;
 
@@ -343,8 +359,8 @@ export function simulateYear(input: SimulateYearInput): SimulateYearOutput {
   const cashAfterDividends = cashBalance + totalDividends;
   const updatedCash = cashAfterDividends * (1 - inflationRate);
 
-  // Portfolio return must include both holdings and cash (inflation affects cash)
-  const startValue = previousTotal + cashBalance;
+  // Portfolio return must include pre-liquidation holdings and cash (inflation affects cash)
+  const startValue = preLiquidationTotal + cashBalance;
   const endValue = totalPortfolioValue + updatedCash;
   const totalReturn = startValue > 0 ? (endValue - startValue) / startValue : -inflationRate;
 
@@ -359,6 +375,7 @@ export function simulateYear(input: SimulateYearInput): SimulateYearOutput {
     sectorSummary,
     sectorWeights,
     diversificationPenalty: divPenalty,
+    startValue,
     totalPortfolioReturn: totalReturn,
     totalPortfolioValue: totalPortfolioValue + updatedCash,
     dividendsPaid: totalDividends,

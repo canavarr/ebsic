@@ -32,6 +32,7 @@ const DEFAULT_END_YEAR = 2035;
 export default function SimulationResults({ result, initialInvestment, yearlyAddition = DEFAULT_YEARLY_ADDITION, startYear = DEFAULT_START_YEAR, endYear = DEFAULT_END_YEAR, onReset, benchmarkData, teamName, weeklySeed }: SimulationResultsProps) {
   const { lang } = useLang();
   const t = T[lang];
+  const locale = lang === 'en' ? 'en-IE' : 'et-EE';
   const { years, finalPortfolioValue, finalCashBalance } = result;
   const assetMap = new Map(ASSET_CATALOG.map(a => [a.id, a]));
 
@@ -41,8 +42,8 @@ export default function SimulationResults({ result, initialInvestment, yearlyAdd
   const totalReturn = totalInvested > 0 ? ((finalPortfolioValue - totalInvested) / totalInvested) * 100 : 0;
   const isPositive = totalReturn >= 0;
 
-  const score = calculateScore(years, finalPortfolioValue, totalInvested);
-  const achievements = checkAchievements(years, finalPortfolioValue, totalInvested);
+  const score = calculateScore(years, finalPortfolioValue, totalInvested, lang);
+  const achievements = checkAchievements(years, finalPortfolioValue, totalInvested, lang);
   const earnedCount = achievements.filter(a => a.earned).length;
 
   // Chart data with optional benchmark
@@ -94,14 +95,17 @@ export default function SimulationResults({ result, initialInvestment, yearlyAdd
   useEffect(() => {
     (async () => {
       try {
-        const list = await getLeaderboardAdvanced();
-        const others = list
-          .filter((e) => e.name && e.value > 0)
-          .map((e) => ({ name: e.name, value: e.value, returnPct: e.returnPct, isYou: false }));
-        const merged = [...others];
-        const idx = merged.findIndex((e) => e.name === teamName);
-        if (idx >= 0) merged[idx] = { ...playerEntry, isYou: true };
-        else merged.push(playerEntry);
+        const list = await getLeaderboardAdvanced(weeklySeed);
+        // Deduplicate by team name (keep highest value per team) and exclude current player's old rows
+        const bestByTeam = new Map<string, { name: string; value: number; returnPct: number; isYou?: boolean }>();
+        for (const e of list) {
+          if (!e.name || e.value <= 0 || e.name === teamName) continue;
+          const prev = bestByTeam.get(e.name);
+          if (!prev || e.value > prev.value) {
+            bestByTeam.set(e.name, { name: e.name, value: e.value, returnPct: e.returnPct, isYou: false });
+          }
+        }
+        const merged = [...bestByTeam.values(), playerEntry];
         merged.sort((a, b) => b.value - a.value);
         setLeaderboard(merged.slice(0, 50));
       } catch (err) {
@@ -109,7 +113,7 @@ export default function SimulationResults({ result, initialInvestment, yearlyAdd
         setLeaderboard([playerEntry]);
       }
     })();
-  }, [teamName, finalPortfolioValue, yourReturnPct]);
+  }, [teamName, finalPortfolioValue, yourReturnPct, weeklySeed]);
 
   return (
     <div style={{ ...F, minHeight: '100vh' }}>
@@ -215,11 +219,11 @@ export default function SimulationResults({ result, initialInvestment, yearlyAdd
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 24, textAlign: 'center' as const }}>
               <div>
                 <div style={{ ...F, fontSize: 12, fontWeight: 600, color: C.gray, marginBottom: 4 }}>{t.advInvested}</div>
-                <div style={{ ...F, fontSize: 20, fontWeight: 700, color: C.slate }}>{formatCurrency(totalInvested)}</div>
+                <div style={{ ...F, fontSize: 20, fontWeight: 700, color: C.slate }}>{formatCurrency(totalInvested, locale)}</div>
               </div>
               <div>
                 <div style={{ ...F, fontSize: 12, fontWeight: 600, color: C.gray, marginBottom: 4 }}>{t.advFinalValue}</div>
-                <div style={{ ...F, fontSize: 20, fontWeight: 700, color: C.navy }}>{formatCurrency(finalPortfolioValue)}</div>
+                <div style={{ ...F, fontSize: 20, fontWeight: 700, color: C.navy }}>{formatCurrency(finalPortfolioValue, locale)}</div>
               </div>
               <div>
                 <div style={{ ...F, fontSize: 12, fontWeight: 600, color: C.gray, marginBottom: 4 }}>{t.advReturn}</div>
@@ -229,7 +233,7 @@ export default function SimulationResults({ result, initialInvestment, yearlyAdd
               </div>
               <div>
                 <div style={{ ...F, fontSize: 12, fontWeight: 600, color: C.gray, marginBottom: 4 }}>{t.advCash}</div>
-                <div style={{ ...F, fontSize: 20, fontWeight: 700, color: C.slate }}>{formatCurrency(finalCashBalance)}</div>
+                <div style={{ ...F, fontSize: 20, fontWeight: 700, color: C.slate }}>{formatCurrency(finalCashBalance, locale)}</div>
               </div>
             </div>
           </motion.div>
@@ -288,7 +292,7 @@ export default function SimulationResults({ result, initialInvestment, yearlyAdd
                 <div key={asset.id} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   padding: '14px 0',
-                  borderBottom: i < holdingSummary.length - 1 ? `1px solid ${C.bg}` : 'none',
+                  borderBottom: i < holdingSummary.length - 1 ? '1px solid #dde1ec' : 'none',
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <div style={{
@@ -327,7 +331,7 @@ export default function SimulationResults({ result, initialInvestment, yearlyAdd
                 <div key={yr.year} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   padding: '12px 0',
-                  borderBottom: i < years.length - 1 ? `1px solid ${C.white}` : 'none',
+                  borderBottom: i < years.length - 1 ? '1px solid #e4e8f0' : 'none',
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <span style={{ ...F, fontSize: 14, fontWeight: 700, color: C.navy }}>{yr.year}</span>
@@ -349,7 +353,7 @@ export default function SimulationResults({ result, initialInvestment, yearlyAdd
                     <span style={{ ...F, fontSize: 14, fontWeight: 700, color: pos ? C.blue : C.tan }}>
                       {pos ? '+' : ''}{pct}%
                     </span>
-                    <span style={{ ...F, fontSize: 13, color: C.slate }}>{formatCurrency(yr.totalPortfolioValue)}</span>
+                    <span style={{ ...F, fontSize: 13, color: C.slate }}>{formatCurrency(yr.totalPortfolioValue, locale)}</span>
                   </div>
                 </div>
               );
@@ -382,7 +386,7 @@ export default function SimulationResults({ result, initialInvestment, yearlyAdd
                     <td style={{ ...F, fontSize: 15, fontWeight: p.isYou ? 700 : 500, color: C.navy, padding: '18px 0' }}>
                       {p.name} {p.isYou && '●'}
                     </td>
-                    <td style={{ ...F, fontSize: 15, fontWeight: 400, color: C.slate, textAlign: 'right', padding: '18px 0' }}>{formatCurrency(p.value)}</td>
+                    <td style={{ ...F, fontSize: 15, fontWeight: 400, color: C.slate, textAlign: 'right', padding: '18px 0' }}>{formatCurrency(p.value, locale)}</td>
                     <td style={{ ...F, fontSize: 15, fontWeight: 600, color: p.returnPct >= 0 ? C.tan : C.slate, textAlign: 'right', padding: '18px 0' }}>
                       {p.returnPct >= 0 ? '+ ' : ''}{p.returnPct.toFixed(2)}%
                     </td>

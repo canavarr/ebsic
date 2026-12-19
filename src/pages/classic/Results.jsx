@@ -10,15 +10,17 @@ import { INITIAL_BUDGET, CASH_2025_MULTIPLIER } from '../../constants/classic'
 import { addToLeaderboard, getLeaderboard } from '../../lib/classicLeaderboard'
 import { Header, Badge, Logo, RocketIcon, portfolioToDonutData } from '../../components/classic/ClassicShared'
 
+const LEADERBOARD_TIMEOUT_MS = 1500
+
 export default function Results({ name, investors, portfolio, onReset }) {
   const { lang } = useLang()
   const t = T[lang]
   const locale = lang === 'en' ? 'en-IE' : 'et-EE'
   const mobile = useIsMobile()
-  const [leaderboard, setLeaderboard] = useState([])
-  const availableCash = INITIAL_BUDGET - portfolio.reduce((s, p) => s + p.investedAmount, 0)
+  const activePortfolio = portfolio.filter(p => p.investedAmount > 1e-6)
+  const availableCash = Math.max(0, Math.round((INITIAL_BUDGET - activePortfolio.reduce((s, p) => s + p.investedAmount, 0)) * 100) / 100)
 
-  const assetValues = portfolio.map(p => {
+  const assetValues = activePortfolio.map(p => {
     const asset = ASSET_DATA.find(a => a.id === p.assetId)
     const finalValue = p.investedAmount + p.investedAmount * asset.growthRate
     return { ...p, asset, finalValue }
@@ -27,35 +29,38 @@ export default function Results({ name, investors, portfolio, onReset }) {
   const totFin = assetValues.reduce((s, v) => s + v.finalValue, 0) + cashFin
   const totGain = totFin - INITIAL_BUDGET
   const pct = (totGain / INITIAL_BUDGET) * 100
+  const fallbackEntry = { teamName: name, teamMembers: investors, finalValue: totFin, profitPercent: pct }
+  const [leaderboard, setLeaderboard] = useState([fallbackEntry])
 
   const addedRef = useRef(false)
   useEffect(() => {
     if (addedRef.current) return
     addedRef.current = true
     ;(async () => {
+      const safeTotFin = totFin || 1
       const breakdown = [
         ...assetValues.map(({ asset, investedAmount, finalValue }) => ({
           ticker: asset.ticker,
           name: getAssetDisplay(asset, lang).name,
           investedAmount,
           finalValue,
-          pct: Math.round((finalValue / totFin) * 1000) / 10,
+          pct: Math.round((finalValue / safeTotFin) * 1000) / 10,
         })),
         ...(availableCash > 0 ? [{
           ticker: 'CASH',
           name: t.categoryRaha,
           investedAmount: availableCash,
           finalValue: cashFin,
-          pct: Math.round((cashFin / totFin) * 1000) / 10,
+          pct: Math.round((cashFin / safeTotFin) * 1000) / 10,
         }] : []),
       ]
-      const donut = portfolioToDonutData(portfolio, true)
+      const donut = portfolioToDonutData(activePortfolio, true)
       const donutTotal = donut.reduce((s, d) => s + d.value, 0) || 1
       const categorySplit = {}
       donut.forEach(d => {
         categorySplit[d.name] = Math.round((d.value / donutTotal) * 1000) / 10
       })
-      await addToLeaderboard({
+      const entry = {
         teamName: name,
         teamMembers: investors,
         finalValue: totFin,
@@ -63,9 +68,31 @@ export default function Results({ name, investors, portfolio, onReset }) {
         timestamp: Date.now(),
         portfolioBreakdown: breakdown,
         categorySplit,
-      })
-      const list = await getLeaderboard()
-      setLeaderboard(list.sort((a, b) => b.finalValue - a.finalValue).slice(0, 50))
+      }
+      try {
+        const writePromise = addToLeaderboard(entry).catch(err => {
+          console.error('[Classic leaderboard] addToLeaderboard failed:', err)
+        })
+        await Promise.race([
+          writePromise,
+          new Promise(resolve => setTimeout(resolve, LEADERBOARD_TIMEOUT_MS)),
+        ])
+      } catch (err) {
+        console.error('[Classic leaderboard] save error:', err)
+      }
+      try {
+        const list = await Promise.race([
+          getLeaderboard(),
+          new Promise(resolve => setTimeout(() => resolve([]), LEADERBOARD_TIMEOUT_MS * 2)),
+        ])
+        const merged = Array.isArray(list) ? [...list] : []
+        const hasCurrent = merged.some(row => row.teamName === name)
+        if (!hasCurrent) merged.push(entry)
+        setLeaderboard(merged.sort((a, b) => (b.finalValue || 0) - (a.finalValue || 0)).slice(0, 50))
+      } catch (err) {
+        console.error('[Classic leaderboard] getLeaderboard failed:', err)
+        setLeaderboard([entry])
+      }
     })()
   }, [])
 

@@ -174,18 +174,23 @@ export async function buildLeaderboardAsync(
   let firestoreScores: LeaderboardEntry[] = [];
   if (db) {
     try {
-      firestoreScores = await getLeaderboardAdvanced();
+      firestoreScores = await getLeaderboardAdvanced(seed);
     } catch (e) {
       console.warn('[Advanced leaderboard] Firestore fetch failed, using localStorage fallback:', e);
     }
   }
 
-  // If Firestore returned data, use it (like Classic when db works)
+  // If Firestore returned data, use it (like Classic when db works), deduplicated by team name
   if (firestoreScores.length > 0) {
-    const others = firestoreScores
-      .filter(s => s.name !== playerName)
-      .map(s => ({ name: s.name, value: s.value, returnPct: s.returnPct }));
-    return [...others, playerEntry]
+    const bestByTeam = new Map<string, LeaderboardEntry>();
+    for (const s of firestoreScores) {
+      if (!s.name || s.name === playerName) continue;
+      const prev = bestByTeam.get(s.name);
+      if (!prev || s.value > prev.value) {
+        bestByTeam.set(s.name, { name: s.name, value: s.value, returnPct: s.returnPct });
+      }
+    }
+    return [...bestByTeam.values(), playerEntry]
       .sort((a, b) => b.value - a.value)
       .slice(0, 100);
   }

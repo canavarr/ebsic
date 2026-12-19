@@ -1,23 +1,13 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { LangContext } from '../../contexts/LangContext'
 import { TIMELINE_YEARS } from '../../data/timeline'
 import Build from './Build'
 import YearScreen from './YearScreen'
 import Results from './Results'
 
-const LANG_KEY = 'ebsic_lang'
-
 export default function ClassicGame() {
   const location = useLocation()
   const navigate = useNavigate()
-  const [lang, setLangState] = useState(() => {
-    try { return localStorage.getItem(LANG_KEY) || 'et' } catch { return 'et' }
-  })
-  const setLang = useCallback((l) => {
-    setLangState(l)
-    try { localStorage.setItem(LANG_KEY, l) } catch {}
-  }, [])
   const [screen, setScreen] = useState('build')
   const [game] = useState(() => location.state || {})
   const [portfolio, setPortfolio] = useState([])
@@ -43,7 +33,7 @@ export default function ClassicGame() {
   if (!location.state?.name) return null
 
   return (
-    <LangContext.Provider value={{ lang, setLang }}>
+    <>
       {screen === 'build' ? (
         <Build
           name={game.name}
@@ -69,6 +59,6 @@ export default function ClassicGame() {
           onReset={() => navigate('/', { replace: true })}
         />
       ) : null}
-    </LangContext.Provider>
+    </>
   )
 }

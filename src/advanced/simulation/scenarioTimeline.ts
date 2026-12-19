@@ -49,21 +49,37 @@ export function generateScenarioTimeline(rng: () => number): Map<number, YearSce
  * Returns a quantitative research hint for the next year's scenario.
  * Shows the top sectors by bonus magnitude and the macro environment.
  */
-export function getResearchHint(scenario: YearScenario): string {
-  const sectorNames: Record<string, string> = {
-    ETF: 'ETFid',
-    STOCK: 'Aktsiad',
-    CRYPTO: 'Krüptoraha',
-    COMMODITY: 'Toorained',
-  };
+export function getResearchHint(scenario: YearScenario, lang: 'et' | 'en' = 'et'): string {
+  const isEn = lang === 'en';
+  const sectorNames: Record<string, string> = isEn
+    ? {
+        ETF: 'ETFs',
+        STOCK: 'Stocks',
+        CRYPTO: 'Crypto',
+        COMMODITY: 'Commodities',
+      }
+    : {
+        ETF: 'ETFid',
+        STOCK: 'Aktsiad',
+        CRYPTO: 'Krüptoraha',
+        COMMODITY: 'Toorained',
+      };
 
-  const macroHints: Record<MacroState, string> = {
-    GOOD_GROWTH: 'Ennustatakse tugevat majanduskasvu.',
-    NEUTRAL: 'Neutraalne turuolukord.',
-    RECESSION: 'Majanduslangus tõenäoline — kaalu defensiivseid positsioone.',
-    CRISIS: 'Kriis ähvardab — kaitse portfell kõrgesse riski vastu.',
-    INFLATION_SHOCK: 'Kõrge inflatsioon — reaalsed ja toorme varad tõusevad.',
-  };
+  const macroHints: Record<MacroState, string> = isEn
+    ? {
+        GOOD_GROWTH: 'Strong economic growth is projected.',
+        NEUTRAL: 'Neutral market environment.',
+        RECESSION: 'Recession likely — consider defensive positions.',
+        CRISIS: 'Crisis looming — protect your portfolio from high risk.',
+        INFLATION_SHOCK: 'High inflation — real assets and commodities tend to rise.',
+      }
+    : {
+        GOOD_GROWTH: 'Ennustatakse tugevat majanduskasvu.',
+        NEUTRAL: 'Neutraalne turuolukord.',
+        RECESSION: 'Majanduslangus tõenäoline — kaalu defensiivseid positsioone.',
+        CRISIS: 'Kriis ähvardab — kaitse portfell kõrgesse riski vastu.',
+        INFLATION_SHOCK: 'Kõrge inflatsioon — reaalsed ja toorme varad tõusevad.',
+      };
 
   const positiveSectors = Object.entries(scenario.sectorBonuses)
     .filter(([, v]) => (v as number) > 0)
@@ -81,17 +97,19 @@ export function getResearchHint(scenario: YearScenario): string {
     const top = positiveSectors.slice(0, 2)
       .map(([s, v]) => `${sectorNames[s] ?? s} (${fmt(v as number)})`)
       .join(', ');
-    hint += `Parimad sektorid: ${top}.`;
+    hint += isEn ? `Top sectors: ${top}.` : `Parimad sektorid: ${top}.`;
   }
 
   if (negativeSectors.length > 0) {
     const worst = negativeSectors.slice(0, 1)
       .map(([s, v]) => `${sectorNames[s] ?? s} (${fmt(v as number)})`)[0];
-    hint += ` Väldi: ${worst}.`;
+    hint += isEn ? ` Avoid: ${worst}.` : ` Väldi: ${worst}.`;
   }
 
   if (positiveSectors.length === 0 && negativeSectors.length === 0) {
-    hint += 'Sektori boonused on neutraalsed. Turg keeruline ennustada.';
+    hint += isEn
+      ? 'Sector bonuses are neutral. Market is hard to predict.'
+      : 'Sektori boonused on neutraalsed. Turg keeruline ennustada.';
   }
 
   return hint;

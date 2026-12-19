@@ -80,15 +80,19 @@ describe('generateScenarioTimeline', () => {
     });
   });
 
-  it('keeps anchor years (2026, 2028, 2035) fixed', () => {
+  it('keeps anchor years (2026, 2035) fixed and places CRISIS in 2027–2029', () => {
     const rng1 = createSeededRandom(1);
     const rng2 = createSeededRandom(999);
     const t1 = generateScenarioTimeline(rng1);
     const t2 = generateScenarioTimeline(rng2);
 
     expect(t1.get(2026)!.macroState).toBe(t2.get(2026)!.macroState);
-    expect(t1.get(2028)!.macroState).toBe(t2.get(2028)!.macroState);
     expect(t1.get(2035)!.macroState).toBe(t2.get(2035)!.macroState);
+
+    for (const timeline of [t1, t2]) {
+      const crisisYears = [2027, 2028, 2029].filter(y => timeline.get(y)!.macroState === 'CRISIS');
+      expect(crisisYears).toHaveLength(1);
+    }
   });
 
   it('shuffles non-anchor years', () => {

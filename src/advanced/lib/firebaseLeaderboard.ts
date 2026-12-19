@@ -7,7 +7,7 @@
  * - Classic: uses classicLeaderboard.js → collection "leaderboard"
  * - Advanced: uses this file → collection "leaderboard_advanced"
  */
-import { doc, setDoc, collection, query, orderBy, limit, getDocs } from 'firebase/firestore';
+import { doc, setDoc, collection, query, where, orderBy, limit, getDocs } from 'firebase/firestore';
 import { db } from '../../firebase';
 import type { LeaderboardEntry, SaveScoreMeta } from './leaderboard';
 
@@ -64,12 +64,15 @@ export async function saveScoreAdvanced(
 
 /**
  * Fetch Advanced leaderboard entries from Firestore, sorted by finalValue descending.
+ * When a weekly seed is supplied, scopes results to that seed (matching firestore.indexes.json).
  */
-export async function getLeaderboardAdvanced(): Promise<LeaderboardEntry[]> {
+export async function getLeaderboardAdvanced(seed?: number): Promise<LeaderboardEntry[]> {
   if (!db) return [];
   try {
     const col = collection(db, ADVANCED_LEADERBOARD_COLLECTION);
-    const q = query(col, orderBy('finalValue', 'desc'), limit(50));
+    const q = typeof seed === 'number'
+      ? query(col, where('seed', '==', seed), orderBy('finalValue', 'desc'), limit(50))
+      : query(col, orderBy('finalValue', 'desc'), limit(50));
     const snap = await getDocs(q);
     return snap.docs.map((d) => {
       const data = d.data() as Record<string, unknown>;

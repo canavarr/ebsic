@@ -8,25 +8,28 @@ import { ASSET_DATA } from '../../data/classicAssets'
 import { INITIAL_BUDGET, MAX_PER_ASSET } from '../../constants/classic'
 import { Header, Modal, AssetCard, RocketIcon } from '../../components/classic/ClassicShared'
 
+const roundCents = v => Math.round(v * 100) / 100
+
 export default function Build({ name, investors, portfolio, setPortfolio, onConfirm }) {
   const { lang } = useLang()
   const t = T[lang]
   const mobile = useIsMobile()
   const [modalAsset, setModalAsset] = useState(null)
   const [showConfirm, setShowConfirm] = useState(false)
-  const availableCash = INITIAL_BUDGET - portfolio.reduce((s, p) => s + p.investedAmount, 0)
+  const availableCash = Math.max(0, roundCents(INITIAL_BUDGET - portfolio.reduce((s, p) => s + p.investedAmount, 0)))
 
   const addShare = useCallback(
     asset => {
-      if (availableCash < asset.price2015) return
+      if (availableCash + 1e-6 < asset.price2015) return
       const current = portfolio.find(p => p.assetId === asset.id)?.investedAmount ?? 0
-      if (current + asset.price2015 > MAX_PER_ASSET) return
+      if (roundCents(current + asset.price2015) > MAX_PER_ASSET) return
       setPortfolio(prev => {
         const existing = prev.find(p => p.assetId === asset.id)
         if (existing) {
-          return prev.map(p => (p.assetId === asset.id ? { ...p, investedAmount: p.investedAmount + asset.price2015 } : p))
+          const nextShares = Math.round(existing.investedAmount / asset.price2015) + 1
+          return prev.map(p => (p.assetId === asset.id ? { ...p, investedAmount: roundCents(nextShares * asset.price2015) } : p))
         }
-        return [...prev, { assetId: asset.id, investedAmount: asset.price2015 }]
+        return [...prev, { assetId: asset.id, investedAmount: roundCents(asset.price2015) }]
       })
     },
     [availableCash, portfolio, setPortfolio]
@@ -37,30 +40,31 @@ export default function Build({ name, investors, portfolio, setPortfolio, onConf
       setPortfolio(prev => {
         const existing = prev.find(p => p.assetId === asset.id)
         if (!existing) return prev
-        const newAmount = existing.investedAmount - asset.price2015
-        if (newAmount <= 0) return prev.filter(p => p.assetId !== asset.id)
-        return prev.map(p => (p.assetId === asset.id ? { ...p, investedAmount: newAmount } : p))
+        const nextShares = Math.round(existing.investedAmount / asset.price2015) - 1
+        if (nextShares <= 0) return prev.filter(p => p.assetId !== asset.id)
+        return prev.map(p => (p.assetId === asset.id ? { ...p, investedAmount: roundCents(nextShares * asset.price2015) } : p))
       })
     },
-    []
+    [setPortfolio]
   )
 
   const setQuantity = useCallback(
     (asset, quantity) => {
       const q = Math.max(0, Math.floor(Number(quantity) || 0))
+      const otherTotal = portfolio.filter(p => p.assetId !== asset.id).reduce((s, p) => s + p.investedAmount, 0)
+      const availableForThis = roundCents(INITIAL_BUDGET - otherTotal)
+      const maxInvest = Math.min(MAX_PER_ASSET, Math.max(0, availableForThis))
+      const maxShares = Math.floor((maxInvest + 1e-6) / asset.price2015)
+      const targetShares = Math.min(q, maxShares)
+      const targetInvested = roundCents(targetShares * asset.price2015)
       setPortfolio(prev => {
-        const otherTotal = prev.filter(p => p.assetId !== asset.id).reduce((s, p) => s + p.investedAmount, 0)
-        const availableForThis = INITIAL_BUDGET - otherTotal
-        const maxInvest = Math.min(MAX_PER_ASSET, Math.max(0, availableForThis))
-        const maxShares = Math.floor(maxInvest / asset.price2015)
-        const targetShares = Math.min(q, maxShares)
-        const targetInvested = targetShares * asset.price2015
         const rest = prev.filter(p => p.assetId !== asset.id)
         if (targetShares === 0) return rest
         return [...rest, { assetId: asset.id, investedAmount: targetInvested }]
       })
+      return targetShares
     },
-    []
+    [portfolio, setPortfolio]
   )
 
   const stocks = ASSET_DATA.filter(a => a.category !== 'Krüpto' && a.category !== 'Tooraine').sort((a, b) => a.ticker.localeCompare(b.ticker))

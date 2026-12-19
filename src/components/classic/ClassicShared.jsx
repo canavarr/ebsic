@@ -122,7 +122,7 @@ export function Header({ name, investors, portfolio, finals }) {
   const varadVal = donutData.find(d => d.name === 'Varad')?.value ?? 0
   const locale = lang === 'en' ? 'en-IE' : 'et-EE'
   const f = n => formatCurrency(n, locale)
-  const fp = n => (n >= 0 ? '+ ' : '') + Math.abs(n).toFixed(2) + '%'
+  const fp = n => (n >= 0 ? '+ ' : '- ') + Math.abs(n).toFixed(2) + '%'
   const rows = [
     { l: t.headerInitial, v: formatCurrency(INITIAL_BUDGET, locale), hi: false },
     { l: t.headerTotal, v: finals ? f(finals.total) : '?', hi: !!finals },
@@ -200,8 +200,12 @@ export function AssetCard({ asset, shares, totalValue, canBuy, onInfo, onBuy, on
   useEffect(() => setInputVal(String(shares)), [shares])
   const handleQuantityBlur = () => {
     const parsed = parseInt(inputVal, 10)
-    if (!isNaN(parsed) && parsed !== shares) onSetQuantity(asset, parsed)
-    else setInputVal(String(shares))
+    if (!isNaN(parsed) && parsed !== shares) {
+      const applied = onSetQuantity(asset, parsed)
+      setInputVal(String(applied !== undefined ? applied : shares))
+    } else {
+      setInputVal(String(shares))
+    }
   }
   const handleQuantityKeyDown = (e) => {
     if (e.key === 'Enter') handleQuantityBlur()

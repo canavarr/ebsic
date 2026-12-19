@@ -63,6 +63,13 @@ export const ASSET_EN = {
 }
 
 export function getAssetDisplay(asset, lang) {
+  // Classic BTC is 1 full Bitcoin (€320 -> €42,000), not Advanced mode's fractional mBTC
+  if (asset.id === 'btc') {
+    if (lang === 'en' && ASSET_EN[asset.id]) {
+      return { name: ASSET_EN[asset.id].name, description: ASSET_EN[asset.id].description }
+    }
+    return { name: asset.name, description: asset.description }
+  }
   const shared = getSharedAssetDisplay(asset.ticker, lang)
   if (shared) return shared
   if (lang === 'en' && ASSET_EN[asset.id]) {

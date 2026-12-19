@@ -20,12 +20,21 @@ const SECTOR_TO_CATEGORY: Record<Sector, AssetCategory> = {
   COMMODITY: 'Toorained',
 };
 
-const REGION_LABELS: Record<string, string> = {
-  US: 'USA',
-  EU: 'Euroopa',
-  ASIA: 'Aasia',
-  GLOBAL: 'Globaalne',
-  EMERGING: 'Arenev',
+const REGION_LABELS: Record<'et' | 'en', Record<string, string>> = {
+  et: {
+    US: 'USA',
+    EU: 'Euroopa',
+    ASIA: 'Aasia',
+    GLOBAL: 'Globaalne',
+    EMERGING: 'Arenev',
+  },
+  en: {
+    US: 'USA',
+    EU: 'Europe',
+    ASIA: 'Asia',
+    GLOBAL: 'Global',
+    EMERGING: 'Emerging',
+  },
 };
 
 
@@ -131,25 +140,26 @@ function PortfolioHeader({ teamName, investors, cash, etfVal, stocksVal, cryptoV
 }) {
   const { lang } = useLang();
   const t = T[lang];
+  const locale = lang === 'en' ? 'en-IE' : 'et-EE';
   const totalVal = etfVal + stocksVal + cryptoVal + rawVal;
+  const cashAmt = Math.max(0, cash);
   const donutSegments = [
-    { name: t.headerCash, value: Math.max(0, cash), color: C.blue },
+    { name: t.headerCash, value: cashAmt, color: C.blue },
     { name: t.advETFs, value: etfVal, color: '#5B8DEF' },
     { name: t.headerStocks, value: stocksVal, color: C.tan },
     { name: t.headerCrypto, value: cryptoVal, color: C.gray },
     { name: t.headerCommodities, value: rawVal, color: C.slate3 },
   ];
 
-  const cashAmt = Math.max(0, cash);
   const rows = [
     { l: t.advYear, v: String(currentYear), warn: false },
-    { l: t.advTotalValue, v: totalVal > 0 ? formatCurrency(totalVal + cash) : formatCurrency(cash), warn: false },
-    { l: t.advInvested, v: formatCurrency(totalVal), warn: false },
-    { l: t.advFreeCash, v: formatCurrency(cashAmt), warn: false },
-    { l: t.advETFs, v: formatCurrency(etfVal), warn: false },
-    { l: t.headerStocks, v: formatCurrency(stocksVal), warn: false },
-    { l: t.headerCrypto, v: formatCurrency(cryptoVal), warn: false },
-    { l: t.headerCommodities, v: formatCurrency(rawVal), warn: false },
+    { l: t.advTotalValue, v: formatCurrency(totalVal + cashAmt, locale), warn: false },
+    { l: t.advInvested, v: formatCurrency(totalVal, locale), warn: false },
+    { l: t.advFreeCash, v: formatCurrency(cashAmt, locale), warn: false },
+    { l: t.advETFs, v: formatCurrency(etfVal, locale), warn: false },
+    { l: t.headerStocks, v: formatCurrency(stocksVal, locale), warn: false },
+    { l: t.headerCrypto, v: formatCurrency(cryptoVal, locale), warn: false },
+    { l: t.headerCommodities, v: formatCurrency(rawVal, locale), warn: false },
   ];
 
   return (
@@ -204,25 +214,37 @@ function AssetCard({ asset, shares, totalValue, canBuy, canTrade, onInfo, onBuy,
   onInfo: (a: AssetDefinition) => void;
   onBuy: (a: AssetDefinition) => void;
   onSell: (a: AssetDefinition) => void;
-  onSetQuantity: (a: AssetDefinition, q: number) => void;
+  onSetQuantity: (a: AssetDefinition, q: number) => number;
 }) {
   const { lang } = useLang();
   const t = T[lang];
-  const canSell = shares > 0 && canTrade;
+  const locale = lang === 'en' ? 'en-IE' : 'et-EE';
+  const canSell = (shares > 0 || totalValue > 0) && canTrade;
   const canBuyFinal = canBuy && canTrade;
   const [inputVal, setInputVal] = useState(String(shares));
-  useEffect(() => setInputVal(String(shares)), [shares]);
+  const [isDirty, setIsDirty] = useState(false);
+  useEffect(() => {
+    setInputVal(String(shares));
+    setIsDirty(false);
+  }, [shares]);
 
-  const handleBlur = () => {
+  const commitQuantity = (force = false) => {
     const parsed = parseInt(inputVal, 10);
-    if (!isNaN(parsed) && parsed !== shares && canTrade) onSetQuantity(asset, parsed);
-    else setInputVal(String(shares));
+    const liquidatingSubShare = parsed === 0 && totalValue > 0 && (isDirty || force);
+    if (!isNaN(parsed) && canTrade && (parsed !== shares || liquidatingSubShare)) {
+      const applied = onSetQuantity(asset, parsed);
+      setInputVal(String(applied));
+    } else {
+      setInputVal(String(shares));
+    }
+    setIsDirty(false);
   };
 
   const sharedVisual = getSharedAssetVisual(asset.ticker);
+  const regionMap = REGION_LABELS[lang] ?? REGION_LABELS.et;
   const regionLabel = sharedVisual?.categoryKey && t[sharedVisual.categoryKey]
     ? t[sharedVisual.categoryKey]
-    : (REGION_LABELS[asset.region] ?? asset.region);
+    : (regionMap[asset.region] ?? asset.region);
   const { name } = getAssetDisplay(asset, lang);
 
   return (
@@ -232,7 +254,7 @@ function AssetCard({ asset, shares, totalValue, canBuy, canTrade, onInfo, onBuy,
           <Logo ticker={asset.ticker} />
           <div>
             <div style={{ ...F, fontSize: 13, fontWeight: 700, color: '#103088', lineHeight: 1.2 }}>{name}</div>
-            <div style={{ ...F, fontSize: 12, color: C.gray, marginTop: 2 }}>{formatCurrency(asset.pricePerUnit)}</div>
+            <div style={{ ...F, fontSize: 12, color: C.gray, marginTop: 2 }}>{formatCurrency(asset.pricePerUnit, locale)}</div>
           </div>
         </div>
         <div style={{ textAlign: 'right' as const }}>
@@ -244,7 +266,7 @@ function AssetCard({ asset, shares, totalValue, canBuy, canTrade, onInfo, onBuy,
         <button onClick={() => onInfo(asset)} style={{ ...F, display: 'flex', alignItems: 'center', gap: 5, height: 32, padding: '0 12px', background: C.white, border: '1px solid #929FC2', borderRadius: 8, fontSize: 12, fontWeight: 600, color: C.gray, cursor: 'pointer' }}>
           {t.cardInfo} <InfoIcon />
         </button>
-        <span style={{ ...F, flex: 1, textAlign: 'center' as const, fontSize: 12, color: C.gray }}>{totalValue > 0 ? `${t.cardValue}: ${formatCurrency(totalValue)}` : ''}</span>
+        <span style={{ ...F, flex: 1, textAlign: 'center' as const, fontSize: 12, color: C.gray }}>{totalValue > 0 ? `${t.cardValue}: ${formatCurrency(totalValue, locale)}` : ''}</span>
         <button onClick={() => onSell(asset)} disabled={!canSell} style={{ width: 32, height: 32, borderRadius: 8, border: 'none', background: canSell ? C.tan : '#EBEFF2', cursor: canSell ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <RemoveIcon color={canSell ? '#fff' : C.gray2} />
         </button>
@@ -252,9 +274,9 @@ function AssetCard({ asset, shares, totalValue, canBuy, canTrade, onInfo, onBuy,
           type="text"
           inputMode="numeric"
           value={inputVal}
-          onChange={e => setInputVal(e.target.value.replace(/[^0-9]/g, ''))}
-          onBlur={handleBlur}
-          onKeyDown={e => { if (e.key === 'Enter') handleBlur(); }}
+          onChange={e => { setInputVal(e.target.value.replace(/[^0-9]/g, '')); setIsDirty(true); }}
+          onBlur={() => commitQuantity(false)}
+          onKeyDown={e => { if (e.key === 'Enter') commitQuantity(true); }}
           style={{ width: 56, height: 32, textAlign: 'center' as const, fontSize: 12, fontFamily: 'Mulish,sans-serif', border: `1px solid ${C.creamy}`, borderRadius: 8, outline: 'none', color: C.gray, boxSizing: 'border-box' as const }}
         />
         <button onClick={() => onBuy(asset)} disabled={!canBuyFinal} style={{ width: 32, height: 32, borderRadius: 8, border: 'none', background: canBuyFinal ? C.blue : C.bg, cursor: canBuyFinal ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -269,12 +291,14 @@ function AssetCard({ asset, shares, totalValue, canBuy, canTrade, onInfo, onBuy,
 function Modal({ asset, onClose }: { asset: AssetDefinition | null; onClose: () => void }) {
   const { lang } = useLang();
   const t = T[lang];
+  const locale = lang === 'en' ? 'en-IE' : 'et-EE';
   if (!asset) return null;
   const { name, description } = getAssetDisplay(asset, lang);
   const sharedVisual = getSharedAssetVisual(asset.ticker);
+  const regionMap = REGION_LABELS[lang] ?? REGION_LABELS.et;
   const regionLabel = sharedVisual?.categoryKey && t[sharedVisual.categoryKey]
     ? t[sharedVisual.categoryKey]
-    : (REGION_LABELS[asset.region] ?? asset.region);
+    : (regionMap[asset.region] ?? asset.region);
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(75,90,120,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
       <div onClick={e => e.stopPropagation()} style={{ ...F, background: C.white, borderRadius: 16, padding: '32px 36px 36px', width: 640, maxWidth: '100%', boxShadow: '0 16px 64px rgba(0,0,0,0.18)' }}>
@@ -283,7 +307,7 @@ function Modal({ asset, onClose }: { asset: AssetDefinition | null; onClose: () 
             <Logo ticker={asset.ticker} size={64} />
             <div>
               <div style={{ ...F, fontSize: 20, fontWeight: 700, color: C.navy, lineHeight: 1.2 }}>{name}</div>
-              <div style={{ ...F, fontSize: 15, color: C.slate2, marginTop: 6 }}>{formatCurrency(asset.pricePerUnit)}</div>
+              <div style={{ ...F, fontSize: 15, color: C.slate2, marginTop: 6 }}>{formatCurrency(asset.pricePerUnit, locale)}</div>
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, paddingTop: 4 }}>
@@ -308,7 +332,7 @@ interface PortfolioBuilderProps {
   investors: string;
   currentYear: number;
   totalBudget: number;
-  initialHoldings?: { assetId: string; investedAmount: number }[];
+  initialHoldings?: { assetId: string; investedAmount: number; costBasis?: number }[];
   onAdvanceYear: (holdings: PortfolioHolding[], cashBalance: number) => void;
   onEndGame: (holdings: PortfolioHolding[], cashBalance: number) => void;
   researchCost?: number;
@@ -321,101 +345,171 @@ interface PortfolioBuilderProps {
   maxTrades: number;
   transactionFee: number;
   onTradeUsed: () => void;
+  isSubmitting?: boolean;
 }
 
 export default function PortfolioBuilder({
   teamName, investors, currentYear, totalBudget, initialHoldings, onAdvanceYear, onEndGame,
   researchCost, researchHint, canAffordResearch, onResearch,
-  isLastYear, midYearNewsSeen, tradesUsed, maxTrades, transactionFee, onTradeUsed,
+  isLastYear, midYearNewsSeen, tradesUsed, maxTrades, transactionFee, onTradeUsed, isSubmitting,
 }: PortfolioBuilderProps) {
   const { lang } = useLang();
   const t = T[lang];
-  const [portfolio, setPortfolio] = useState<{ assetId: string; investedAmount: number }[]>(initialHoldings ?? []);
+  const locale = lang === 'en' ? 'en-IE' : 'et-EE';
+  const [portfolio, setPortfolio] = useState<{ assetId: string; investedAmount: number }[]>(
+    () => (initialHoldings ?? []).map(h => ({ assetId: h.assetId, investedAmount: h.investedAmount })),
+  );
   const [modalAsset, setModalAsset] = useState<AssetDefinition | null>(null);
 
-  const availableCash = totalBudget - portfolio.reduce((s, p) => s + p.investedAmount, 0);
-  const canTrade = tradesUsed < maxTrades;
+  const prevHoldingsMap = useMemo(
+    () => new Map((initialHoldings ?? []).map(h => [h.assetId, h])),
+    [initialHoldings],
+  );
 
-  const addShare = useCallback((asset: AssetDefinition) => {
-    if (!canTrade) return;
-    const costWithFee = asset.pricePerUnit * (1 + transactionFee);
-    if (availableCash < costWithFee) return;
-    setPortfolio(prev => {
-      const existing = prev.find(p => p.assetId === asset.id);
-      if (existing) {
-        return prev.map(p => p.assetId === asset.id ? { ...p, investedAmount: p.investedAmount + asset.pricePerUnit } : p);
-      }
-      return [...prev, { assetId: asset.id, investedAmount: asset.pricePerUnit }];
-    });
-    onTradeUsed();
-  }, [availableCash, portfolio, canTrade, transactionFee, onTradeUsed]);
-
-  const removeShare = useCallback((asset: AssetDefinition) => {
-    if (!canTrade) return;
-    setPortfolio(prev => {
-      const existing = prev.find(p => p.assetId === asset.id);
-      if (!existing) return prev;
-      const newAmount = existing.investedAmount - asset.pricePerUnit;
-      if (newAmount <= 0) return prev.filter(p => p.assetId !== asset.id);
-      return prev.map(p => p.assetId === asset.id ? { ...p, investedAmount: newAmount } : p);
-    });
-    onTradeUsed();
-  }, [canTrade, onTradeUsed]);
-
-  const setQuantity = useCallback((asset: AssetDefinition, quantity: number) => {
-    if (!canTrade) return;
-    const q = Math.max(0, Math.floor(Number(quantity) || 0));
-    const currentShares = Math.round((portfolio.find(p => p.assetId === asset.id)?.investedAmount ?? 0) / asset.pricePerUnit);
-    if (q === currentShares) return;
-    
-    setPortfolio(prev => {
-      const otherTotal = prev.filter(p => p.assetId !== asset.id).reduce((s, p) => s + p.investedAmount, 0);
-      const availableForThis = totalBudget - otherTotal;
-      const maxInvest = Math.max(0, availableForThis);
-      const maxShares = Math.floor(maxInvest / asset.pricePerUnit);
-      const targetShares = Math.min(q, maxShares);
-      const targetInvested = targetShares * asset.pricePerUnit;
-      const rest = prev.filter(p => p.assetId !== asset.id);
-      if (targetShares === 0) return rest;
-      return [...rest, { assetId: asset.id, investedAmount: targetInvested }];
-    });
-    onTradeUsed();
-  }, [totalBudget, canTrade, portfolio, onTradeUsed]);
-
-  const computeTradeVolume = useCallback((): number => {
-    const prevMap = new Map((initialHoldings ?? []).map(h => [h.assetId, h.investedAmount]));
+  const computeTradeVolumeFor = useCallback((items: { assetId: string; investedAmount: number }[]): number => {
     let vol = 0;
-    for (const p of portfolio) {
-      const prev = prevMap.get(p.assetId) ?? 0;
+    for (const p of items) {
+      const prev = prevHoldingsMap.get(p.assetId)?.investedAmount ?? 0;
       vol += Math.abs(p.investedAmount - prev);
     }
-    // Include positions that were fully closed (present in prev, absent or zero in current)
-    for (const [assetId, prevAmount] of prevMap) {
-      const current = portfolio.find(p => p.assetId === assetId);
-      if (!current || current.investedAmount === 0) {
-        vol += prevAmount;
+    for (const [assetId, prevHolding] of prevHoldingsMap) {
+      const current = items.find(p => p.assetId === assetId);
+      if (!current || current.investedAmount <= 0) {
+        vol += prevHolding.investedAmount;
       }
     }
     return vol;
-  }, [portfolio, initialHoldings]);
+  }, [prevHoldingsMap]);
+
+  const netCashAfterFees = useCallback((items: { assetId: string; investedAmount: number }[]): number => {
+    const invested = items.reduce((s, p) => s + p.investedAmount, 0);
+    const fees = computeTradeVolumeFor(items) * transactionFee;
+    return totalBudget - invested - fees;
+  }, [totalBudget, computeTradeVolumeFor, transactionFee]);
+
+  const availableCash = totalBudget - portfolio.reduce((s, p) => s + p.investedAmount, 0);
+  const feeAmount = computeTradeVolumeFor(portfolio) * transactionFee;
+  const spendableCash = availableCash - feeAmount;
+  const canTrade = tradesUsed < maxTrades;
+
+  const canBuyAsset = useCallback((asset: AssetDefinition): boolean => {
+    const existing = portfolio.find(p => p.assetId === asset.id);
+    const nextPortfolio = existing
+      ? portfolio.map(p => p.assetId === asset.id ? { ...p, investedAmount: p.investedAmount + asset.pricePerUnit } : p)
+      : [...portfolio, { assetId: asset.id, investedAmount: asset.pricePerUnit }];
+    return netCashAfterFees(nextPortfolio) >= -1e-6;
+  }, [portfolio, netCashAfterFees]);
+
+  const addShare = useCallback((asset: AssetDefinition) => {
+    if (!canTrade) return;
+    const existing = portfolio.find(p => p.assetId === asset.id);
+    const nextPortfolio = existing
+      ? portfolio.map(p => p.assetId === asset.id ? { ...p, investedAmount: p.investedAmount + asset.pricePerUnit } : p)
+      : [...portfolio, { assetId: asset.id, investedAmount: asset.pricePerUnit }];
+    if (netCashAfterFees(nextPortfolio) < -1e-6) return;
+    setPortfolio(nextPortfolio);
+    onTradeUsed();
+  }, [portfolio, canTrade, netCashAfterFees, onTradeUsed]);
+
+  const removeShare = useCallback((asset: AssetDefinition) => {
+    if (!canTrade) return;
+    const existing = portfolio.find(p => p.assetId === asset.id);
+    if (!existing || existing.investedAmount <= 0) return;
+    const newAmount = existing.investedAmount - asset.pricePerUnit;
+    const nextPortfolio = newAmount <= 1e-6
+      ? portfolio.filter(p => p.assetId !== asset.id)
+      : portfolio.map(p => p.assetId === asset.id ? { ...p, investedAmount: newAmount } : p);
+    setPortfolio(nextPortfolio);
+    onTradeUsed();
+  }, [portfolio, canTrade, onTradeUsed]);
+
+  const setQuantity = useCallback((asset: AssetDefinition, quantity: number): number => {
+    const currentPos = portfolio.find(p => p.assetId === asset.id);
+    const currentAmount = currentPos?.investedAmount ?? 0;
+    const currentShares = Math.round(currentAmount / asset.pricePerUnit);
+    if (!canTrade) return currentShares;
+
+    const q = Math.max(0, Math.floor(Number(quantity) || 0));
+    const rest = portfolio.filter(p => p.assetId !== asset.id);
+
+    if (q === 0) {
+      if (currentAmount <= 0) return 0;
+      setPortfolio(rest);
+      onTradeUsed();
+      return 0;
+    }
+
+    const otherInvested = rest.reduce((s, p) => s + p.investedAmount, 0);
+    const prevAmt = prevHoldingsMap.get(asset.id)?.investedAmount ?? 0;
+    // Trade volume of all assets other than this one
+    let otherVol = 0;
+    for (const p of rest) {
+      otherVol += Math.abs(p.investedAmount - (prevHoldingsMap.get(p.assetId)?.investedAmount ?? 0));
+    }
+    for (const [assetId, prevHolding] of prevHoldingsMap) {
+      if (assetId === asset.id) continue;
+      if (!rest.some(p => p.assetId === assetId)) otherVol += prevHolding.investedAmount;
+    }
+    const remainingBudget = totalBudget - otherInvested - otherVol * transactionFee;
+    const maxAffordable = q * asset.pricePerUnit >= prevAmt
+      ? Math.floor((remainingBudget + prevAmt * transactionFee + 1e-6) / (asset.pricePerUnit * (1 + transactionFee)))
+      : Math.floor((remainingBudget - prevAmt * transactionFee + 1e-6) / (asset.pricePerUnit * (1 - transactionFee)));
+
+    let targetShares = Math.min(q, Math.max(0, maxAffordable));
+    while (targetShares > 0) {
+      const candidate = [...rest, { assetId: asset.id, investedAmount: targetShares * asset.pricePerUnit }];
+      if (netCashAfterFees(candidate) >= -1e-6) break;
+      targetShares--;
+    }
+
+    const targetInvested = targetShares * asset.pricePerUnit;
+    if (targetShares === currentShares && Math.abs(targetInvested - currentAmount) < 1e-6) {
+      return currentShares;
+    }
+
+    const nextPortfolio = targetShares === 0
+      ? rest
+      : [...rest, { assetId: asset.id, investedAmount: targetInvested }];
+    setPortfolio(nextPortfolio);
+    onTradeUsed();
+    return targetShares;
+  }, [totalBudget, canTrade, portfolio, prevHoldingsMap, transactionFee, netCashAfterFees, onTradeUsed]);
 
   const buildHoldings = (): [PortfolioHolding[], number] => {
     // Fees apply only to what actually changed — holding positions costs nothing
-    const tradeVol = computeTradeVolume();
+    const tradeVol = computeTradeVolumeFor(portfolio);
     const feesPaid = tradeVol * transactionFee;
     const holdings: PortfolioHolding[] = portfolio.filter(p => p.investedAmount > 0).map(p => {
       const asset = ASSET_CATALOG.find(a => a.id === p.assetId)!;
-      return { assetId: p.assetId, shares: Math.round(p.investedAmount / asset.pricePerUnit), valueAtStart: p.investedAmount };
+      const prev = prevHoldingsMap.get(p.assetId);
+      const prevAmt = prev?.investedAmount ?? 0;
+      const prevCost = prev?.costBasis ?? prevAmt;
+      let costBasis: number;
+      if (p.investedAmount > prevAmt) {
+        costBasis = prevCost + (p.investedAmount - prevAmt);
+      } else if (p.investedAmount < prevAmt && prevAmt > 0) {
+        costBasis = prevCost * (p.investedAmount / prevAmt);
+      } else {
+        costBasis = prevCost;
+      }
+      return {
+        assetId: p.assetId,
+        shares: Number((p.investedAmount / asset.pricePerUnit).toFixed(4)),
+        valueAtStart: p.investedAmount,
+        costBasis,
+      };
     });
     return [holdings, Math.max(0, availableCash - feesPaid)];
   };
 
   const handleAdvance = () => {
+    if (isSubmitting || spendableCash < -1e-6) return;
     const [holdings, cash] = buildHoldings();
     onAdvanceYear(holdings, cash);
   };
 
   const handleEnd = () => {
+    if (isSubmitting || spendableCash < -1e-6) return;
     const [holdings, cash] = buildHoldings();
     onEndGame(holdings, cash);
   };
@@ -451,8 +545,7 @@ export default function PortfolioBuilder({
 
   const nextYear = currentYear + 1;
   const isFirstYear = currentYear === 2026;
-  const totalInvested = portfolio.reduce((s, p) => s + p.investedAmount, 0);
-  const feeAmount = computeTradeVolume() * transactionFee;
+  const canActuallyAffordResearch = !!canAffordResearch && canTrade && spendableCash >= (researchCost ?? 0) - 1e-6;
 
   return (
     <div style={{ ...F, minHeight: '100vh', background: C.white }}>
@@ -461,7 +554,7 @@ export default function PortfolioBuilder({
       <PortfolioHeader
         teamName={teamName}
         investors={investors}
-        cash={availableCash}
+        cash={spendableCash}
         etfVal={catValues.etf}
         stocksVal={catValues.stocks}
         cryptoVal={catValues.crypto}
@@ -479,9 +572,12 @@ export default function PortfolioBuilder({
         <div style={{ padding: '16px 40px 0' }}>
           <ResearchPanel
             cost={researchCost}
-            canAfford={!!canAffordResearch && canTrade}
+            canAfford={canActuallyAffordResearch}
             hint={researchHint ?? null}
-            onPurchase={onResearch}
+            onPurchase={() => {
+              if (!canActuallyAffordResearch) return;
+              onResearch();
+            }}
             isLastYear={!!isLastYear}
           />
         </div>
@@ -506,7 +602,7 @@ export default function PortfolioBuilder({
             ...F, fontSize: 12, fontWeight: 600, color: C.slate,
             background: C.cream, border: `1px solid ${C.creamy}`, borderRadius: 8, padding: '8px 14px',
           }}>
-            {t.advFeeNotice}: {formatCurrency(feeAmount)}
+            {t.advFeeNotice}: {formatCurrency(feeAmount, locale)}
           </div>
         </div>
       )}
@@ -522,7 +618,7 @@ export default function PortfolioBuilder({
                   const pos = portfolio.find(p => p.assetId === a.id);
                   const shares = pos ? Math.round(pos.investedAmount / a.pricePerUnit) : 0;
                   const invested = pos?.investedAmount ?? 0;
-                  const canBuy = availableCash >= a.pricePerUnit * (1 + transactionFee);
+                  const canBuy = canBuyAsset(a);
                   return (
                     <AssetCard
                       key={a.id}
@@ -548,10 +644,12 @@ export default function PortfolioBuilder({
       <div style={{ background: C.white, padding: '40px 40px 80px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
         <button
           onClick={handleAdvance}
+          disabled={isSubmitting}
           style={{
 ...F, padding: '14px 56px', background: C.creamy, color: C.buttonBlue, border: 'none', borderRadius: 10,
-              fontSize: 16, fontWeight: 700, cursor: 'pointer',
+              fontSize: 16, fontWeight: 700, cursor: isSubmitting ? 'not-allowed' : 'pointer',
             display: 'flex', alignItems: 'center', gap: 10,
+            opacity: isSubmitting ? 0.65 : 1,
           }}
         >
           {midYearNewsSeen
@@ -559,14 +657,17 @@ export default function PortfolioBuilder({
             : nextYear <= 2035
               ? `${t.advNextYearTo} ${nextYear} →`
               : `${t.advEndGame} →`}
-          <RocketIcon color="#fff" />
+          <RocketIcon color={C.buttonBlue} />
         </button>
         {!isFirstYear && (
           <button
             onClick={handleEnd}
+            disabled={isSubmitting}
             style={{
               ...F, padding: '10px 36px', background: 'transparent', border: `1.5px solid ${C.gray}`,
-              borderRadius: 10, fontSize: 14, fontWeight: 600, color: C.gray, cursor: 'pointer',
+              borderRadius: 10, fontSize: 14, fontWeight: 600, color: C.gray,
+              cursor: isSubmitting ? 'not-allowed' : 'pointer',
+              opacity: isSubmitting ? 0.65 : 1,
             }}
           >
             {t.advEndPortfolio}

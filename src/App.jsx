@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useCallback } from 'react'
-import { Routes, Route, useLocation } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { LangContext } from './contexts/LangContext'
 import { ErrorBoundary } from './components/ErrorBoundary'
 
@@ -35,22 +35,27 @@ export default function App() {
   if (showGameMaster) {
     return (
       <LangContext.Provider value={{ lang, setLang }}>
-        <Suspense fallback={<div style={{ minHeight: '100vh', background: '#F0F2F7' }} />}>
-          <GameMasterLeaderboard />
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense fallback={<div style={{ minHeight: '100vh', background: '#F0F2F7' }} />}>
+            <GameMasterLeaderboard />
+          </Suspense>
+        </ErrorBoundary>
       </LangContext.Provider>
     )
   }
 
   return (
     <LangContext.Provider value={{ lang, setLang }}>
-      <Suspense fallback={<RouteFallback />}>
-        <Routes>
-          <Route path="/" element={<Landing />} />
-          <Route path="/classic" element={<ClassicGame />} />
-          <Route path="/advanced" element={<ErrorBoundary><AdvancedGame /></ErrorBoundary>} />
-        </Routes>
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/" element={<Landing />} />
+            <Route path="/classic" element={<ClassicGame />} />
+            <Route path="/advanced" element={<AdvancedGame />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
     </LangContext.Provider>
   )
 }

@@ -21,6 +21,7 @@ import { AnimatePresence } from 'framer-motion';
 
 import { C, F } from '@/lib/theme';
 import EBSNavbar from '../../components/EBSNavbar';
+import { useLang } from '../../contexts/LangContext';
 
 const START_YEAR = 2026;
 const END_YEAR = 2035;
@@ -29,6 +30,23 @@ const YEARLY_ADDITION = 1000;
 const RESEARCH_COST = 1000;
 const TRANSACTION_FEE = 0.015; // 1.5%
 const MAX_TRADES_PER_YEAR = 10;
+const SCORE_SAVE_TIMEOUT_MS = 1500;
+
+async function persistScoreWithTimeout(
+  seed: number,
+  teamName: string,
+  finalValue: number,
+  returnPct: number,
+  meta: SaveScoreMeta,
+): Promise<void> {
+  const savePromise = saveScore(seed, teamName, finalValue, returnPct, meta).catch((e) => {
+    console.error('[Advanced leaderboard] saveScore failed:', e);
+  });
+  await Promise.race([
+    savePromise,
+    new Promise<void>((resolve) => setTimeout(resolve, SCORE_SAVE_TIMEOUT_MS)),
+  ]);
+}
 
 const SimulationResults = lazy(() => import('@/components/SimulationResults'));
 
@@ -53,10 +71,11 @@ function buildAdvancedScoreMeta(
       const asset = ASSET_CATALOG.find((a) => a.id === h.assetId);
       if (!asset) return null;
       const finalValue = h.valueAtStart;
+      const investedAmount = Math.round((h.costBasis ?? finalValue) * 100) / 100;
       return {
         ticker: asset.ticker,
         name: asset.name,
-        investedAmount: finalValue,
+        investedAmount,
         finalValue,
         pct: Math.round((finalValue / total) * 1000) / 10,
       };
@@ -130,11 +149,14 @@ interface IndexProps {
 
 const Index = ({ initialTeamName, initialInvestors = '' }: IndexProps) => {
   const navigate = useNavigate();
+  const { lang } = useLang();
   const rngRef = useRef<(() => number) | null>(null);
   const timelineRef = useRef<Map<number, YearScenario> | null>(null);
   const seedRef = useRef<number>(0);
+  const isSubmittingRef = useRef(false);
 
   const [showTutorial, setShowTutorial] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [game, setGame] = useState<GameState>(() => {
     const seed = generateWeeklySeed();
@@ -247,17 +269,17 @@ const Index = ({ initialTeamName, initialInvestors = '' }: IndexProps) => {
     if (!lastYear) return;
 
     if (game.currentYear >= END_YEAR) {
+      if (isSubmittingRef.current) return;
+      isSubmittingRef.current = true;
+      setIsSubmitting(true);
       const benchmark = simulateBenchmark(timelineRef.current!, seedRef.current);
       const totalInvested = INITIAL_BUDGET + (END_YEAR - START_YEAR) * YEARLY_ADDITION;
       const finalValue = lastYear.totalPortfolioValue;
       const returnPct = ((finalValue - totalInvested) / totalInvested) * 100;
       const meta = buildAdvancedScoreMeta(game.holdings, game.cashBalance, game.investors);
-      try {
-        await saveScore(seedRef.current, game.teamName, finalValue, returnPct, meta);
-      } catch (e) {
-        console.error('[Advanced leaderboard] saveScore failed:', e);
-      }
+      await persistScoreWithTimeout(seedRef.current, game.teamName, finalValue, returnPct, meta);
       setGame(prev => ({ ...prev, phase: 'final', benchmarkData: benchmark }));
+      setIsSubmitting(false);
       return;
     }
 
@@ -279,6 +301,9 @@ const Index = ({ initialTeamName, initialInvestors = '' }: IndexProps) => {
   }, [game.currentYear, game.cashBalance, game.holdings, game.yearHistory, game.teamName, game.investors]);
 
   const handleEndGame = useCallback(async (holdings: PortfolioHolding[], unusedCash: number) => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
     const rng = rngRef.current!;
     let currentHoldings = holdings.map(h => ({ ...h }));
     let currentCash = unusedCash;
@@ -309,11 +334,7 @@ const Index = ({ initialTeamName, initialInvestors = '' }: IndexProps) => {
     const finalValue = currentHoldings.reduce((s, h) => s + h.valueAtStart, 0) + currentCash;
     const returnPct = ((finalValue - totalInvested) / totalInvested) * 100;
     const meta = buildAdvancedScoreMeta(currentHoldings, currentCash, game.investors);
-    try {
-      await saveScore(seedRef.current, game.teamName, finalValue, returnPct, meta);
-    } catch (e) {
-      console.error('[Advanced leaderboard] saveScore failed:', e);
-    }
+    await persistScoreWithTimeout(seedRef.current, game.teamName, finalValue, returnPct, meta);
 
     setGame(prev => ({
       ...prev,
@@ -324,6 +345,7 @@ const Index = ({ initialTeamName, initialInvestors = '' }: IndexProps) => {
       yearHistory: newYearHistory,
       benchmarkData: benchmark,
     }));
+    setIsSubmitting(false);
   }, [game.currentYear, game.previousMacro, game.yearHistory, game.teamName, game.investors]);
 
   const handleResearch = useCallback(() => {
@@ -332,16 +354,19 @@ const Index = ({ initialTeamName, initialInvestors = '' }: IndexProps) => {
     const nextScenario = timelineRef.current?.get(nextYear);
     if (!nextScenario) return;
 
-    const hint = getResearchHint(nextScenario);
-    setGame(prev => ({
-      ...prev,
-      cashBalance: prev.cashBalance - RESEARCH_COST,
-      totalBudget: prev.totalBudget - RESEARCH_COST,
-      researchedYears: [...prev.researchedYears, game.currentYear],
-      researchHints: { ...prev.researchHints, [game.currentYear]: hint },
-      tradesUsedThisYear: prev.tradesUsedThisYear + 1, // Research costs 1 trade action
-    }));
-  }, [game.currentYear]);
+    const hint = getResearchHint(nextScenario, lang);
+    setGame(prev => {
+      if (prev.researchedYears.includes(game.currentYear)) return prev;
+      return {
+        ...prev,
+        cashBalance: prev.cashBalance - RESEARCH_COST,
+        totalBudget: prev.totalBudget - RESEARCH_COST,
+        researchedYears: [...prev.researchedYears, game.currentYear],
+        researchHints: { ...prev.researchHints, [game.currentYear]: hint },
+        tradesUsedThisYear: prev.tradesUsedThisYear + 1, // Research costs 1 trade action
+      };
+    });
+  }, [game.currentYear, lang]);
 
   const handleTradeUsed = useCallback(() => {
     setGame(prev => ({ ...prev, tradesUsedThisYear: prev.tradesUsedThisYear + 1 }));
@@ -352,11 +377,14 @@ const Index = ({ initialTeamName, initialInvestors = '' }: IndexProps) => {
   }, [navigate]);
 
   const builderHoldings = game.holdings
-    .map(h => ({ assetId: h.assetId, investedAmount: h.valueAtStart }))
+    .map(h => ({ assetId: h.assetId, investedAmount: h.valueAtStart, costBasis: h.costBasis ?? h.valueAtStart }))
     .filter(h => h.investedAmount > 0);
 
-  const researchHint = game.researchHints[game.currentYear] ?? null;
   const hasResearched = game.researchedYears.includes(game.currentYear);
+  const nextScenario = timelineRef.current?.get(game.currentYear + 1);
+  const researchHint = hasResearched && nextScenario
+    ? getResearchHint(nextScenario, lang)
+    : (game.researchHints[game.currentYear] ?? null);
 
   return (
     <div style={{ ...F, minHeight: '100vh', background: C.white }}>
@@ -395,7 +423,7 @@ const Index = ({ initialTeamName, initialInvestors = '' }: IndexProps) => {
             onEndGame={handleEndGame}
             researchCost={RESEARCH_COST}
             researchHint={researchHint}
-            canAffordResearch={game.cashBalance >= RESEARCH_COST && !hasResearched}
+            canAffordResearch={!hasResearched}
             onResearch={handleResearch}
             isLastYear={game.currentYear >= END_YEAR}
             midYearNewsSeen={game.midYearNewsSeen}
@@ -403,6 +431,7 @@ const Index = ({ initialTeamName, initialInvestors = '' }: IndexProps) => {
             maxTrades={MAX_TRADES_PER_YEAR}
             transactionFee={TRANSACTION_FEE}
             onTradeUsed={handleTradeUsed}
+            isSubmitting={isSubmitting}
           />
         )}
 
@@ -410,12 +439,14 @@ const Index = ({ initialTeamName, initialInvestors = '' }: IndexProps) => {
           <EventsScreen
             yearResult={game.yearHistory[game.yearHistory.length - 1]}
             previousValue={
-              game.yearHistory.length >= 2
+              game.yearHistory[game.yearHistory.length - 1].startValue ??
+              (game.yearHistory.length >= 2
                 ? game.yearHistory[game.yearHistory.length - 2].totalPortfolioValue
-                : game.initialInvestment
+                : game.initialInvestment)
             }
             onContinue={handleContinueFromEvents}
             isLastYear={game.currentYear >= END_YEAR}
+            isSubmitting={isSubmitting}
           />
         )}
 

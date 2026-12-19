@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { ASSET_CATALOG } from '@/simulation/assets';
 import type { Sector } from '@/simulation/types';
 import { C, F } from '@/lib/theme';
+import { useLang } from '../../contexts/LangContext';
 
 const VOLATILITY_SCORE: Record<string, number> = { low: 20, medium: 50, high: 85 };
 
@@ -10,6 +11,8 @@ interface RiskMeterProps {
 }
 
 export default function RiskMeter({ portfolio }: RiskMeterProps) {
+  const { lang } = useLang();
+  const isEn = lang === 'en';
   const riskScore = useMemo(() => {
     const totalInvested = portfolio.reduce((s, p) => s + p.investedAmount, 0);
     if (totalInvested === 0) return 0;
@@ -32,9 +35,9 @@ export default function RiskMeter({ portfolio }: RiskMeterProps) {
   }, [portfolio]);
 
   const getLabel = (score: number) => {
-    if (score <= 30) return 'Madal risk';
-    if (score <= 60) return 'Keskmine risk';
-    return 'Kõrge risk';
+    if (score <= 30) return isEn ? 'Low risk' : 'Madal risk';
+    if (score <= 60) return isEn ? 'Medium risk' : 'Keskmine risk';
+    return isEn ? 'High risk' : 'Kõrge risk';
   };
 
   const getColor = (score: number) => {
@@ -50,7 +53,7 @@ export default function RiskMeter({ portfolio }: RiskMeterProps) {
     <div style={{ marginTop: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
         <span style={{ ...F, fontSize: 12, fontWeight: 700, color: C.blue, letterSpacing: '0.02em' }}>
-          Riskitase
+          {isEn ? 'Risk level' : 'Riskitase'}
         </span>
         <span style={{ ...F, fontSize: 12, fontWeight: 700, color }}>
           {label}
@@ -88,8 +91,8 @@ export default function RiskMeter({ portfolio }: RiskMeterProps) {
         }} />
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 3 }}>
-        <span style={{ ...F, fontSize: 9, color: C.gray }}>Madal</span>
-        <span style={{ ...F, fontSize: 9, color: C.gray }}>Kõrge</span>
+        <span style={{ ...F, fontSize: 9, color: C.gray }}>{isEn ? 'Low' : 'Madal'}</span>
+        <span style={{ ...F, fontSize: 9, color: C.gray }}>{isEn ? 'High' : 'Kõrge'}</span>
       </div>
     </div>
   );

@@ -103,11 +103,16 @@ function computeAssetReturn(
   // Crisis sensitivity amplifies negative returns
   let crisisAdjustment = 0;
   if ((macro === 'CRISIS' || macro === 'RECESSION') && baseReturn < 0) {
-    crisisAdjustment = baseReturn * asset.crisisSensitivity * -0.5; // extra negative
+    crisisAdjustment = baseReturn * asset.crisisSensitivity * 0.5; // extra negative
   }
 
+  const sectorBaseReturn =
+    macro === 'INFLATION_SHOCK' && baseReturn < 0 && asset.sector === 'COMMODITY'
+      ? Math.abs(baseReturn) * 0.5
+      : baseReturn * sectorMultiplier;
+
   const rawReturn =
-    baseReturn * sectorMultiplier +
+    sectorBaseReturn +
     eventModifier +
     volatilityRandom +
     crisisAdjustment;
@@ -134,10 +139,10 @@ function computeDiversificationPenalty(
   holdings: PortfolioHolding[],
   assets: AssetDefinition[],
   macro: MacroState
-): number {
+): { penalty: number; sectorWeights: Partial<Record<Sector, number>> } {
   const assetMap = new Map(assets.map((a) => [a.id, a]));
   const totalValue = holdings.reduce((s, h) => s + h.valueAtStart, 0);
-  if (totalValue === 0) return 0;
+  if (totalValue === 0) return { penalty: 0, sectorWeights: {} };
 
   // Calculate sector weights
   const sectorWeights: Partial<Record<Sector, number>> = {};
@@ -146,6 +151,10 @@ function computeDiversificationPenalty(
     if (!asset) continue;
     sectorWeights[asset.sector] = (sectorWeights[asset.sector] ?? 0) + h.valueAtStart / totalValue;
   }
+
+  const sectorCount = Object.keys(sectorWeights).length;
+  const weightsList = Object.values(sectorWeights) as number[];
+  const maxWeight = weightsList.length > 0 ? Math.max(...weightsList) : 0;
 
   let penalty = 0;
 
@@ -158,14 +167,14 @@ function computeDiversificationPenalty(
         penalty += rule.penalty;
       }
     } else if (rule.sectorThreshold) {
-      const maxWeight = Math.max(...Object.values(sectorWeights));
-      if (maxWeight >= rule.sectorThreshold) {
+      const isSingleSectorRule = rule.sectorThreshold >= 1.0;
+      if (isSingleSectorRule ? sectorCount === 1 : maxWeight >= rule.sectorThreshold - 1e-9) {
         penalty += rule.penalty;
       }
     }
   }
 
-  return penalty;
+  return { penalty, sectorWeights };
 }
 
 // ─── Sector Summary ────────────────────────────────────────────
@@ -228,10 +237,12 @@ export function runSimulation(
       assetReturns.push(ar);
     }
 
-    // 4. Diversification penalty
-    const divPenalty = computeDiversificationPenalty(holdings, assets, macroState);
+    // 4. Diversification penalty + sector weights
+    const { penalty: divPenalty, sectorWeights } = computeDiversificationPenalty(holdings, assets, macroState);
 
-    // 5. Apply returns to holdings
+    // 5. Snapshot starting value before applying returns to holdings
+    const previousHoldingsTotal = holdings.reduce((s, h) => s + h.valueAtStart, 0);
+    const startValue = previousHoldingsTotal + cashBalance;
     let totalPortfolioValue = 0;
     let totalDividends = 0;
 
@@ -251,8 +262,8 @@ export function runSimulation(
     cashBalance += totalDividends;
 
     // 6. Calculate total portfolio return
-    const previousTotal = holdings.reduce((s, h) => s + h.valueAtStart, 0);
-    const totalReturn = previousTotal > 0 ? (totalPortfolioValue - previousTotal) / previousTotal : 0;
+    const endValue = totalPortfolioValue + cashBalance;
+    const totalReturn = startValue > 0 ? (endValue - startValue) / startValue : 0;
 
     // 7. Build sector summary
     const sectorSummary = buildSectorSummary(assetReturns, assets);
@@ -264,9 +275,11 @@ export function runSimulation(
       events,
       assetReturns,
       sectorSummary,
+      sectorWeights,
       diversificationPenalty: divPenalty,
+      startValue,
       totalPortfolioReturn: totalReturn,
-      totalPortfolioValue: totalPortfolioValue + cashBalance,
+      totalPortfolioValue: endValue,
       dividendsPaid: totalDividends,
     });
 

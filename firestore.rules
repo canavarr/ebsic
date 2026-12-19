@@ -1,13 +1,36 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Classic leaderboard: anyone can read and write (public game)
+    // Classic leaderboard: public read, append-only validated create (no overwrite or delete)
     match /leaderboard/{slug} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll(['teamName', 'finalValue', 'profitPercent', 'timestamp', 'slug'])
+        && request.resource.data.slug == slug
+        && request.resource.data.teamName is string
+        && request.resource.data.teamName.size() > 0
+        && request.resource.data.teamName.size() <= 100
+        && request.resource.data.finalValue is number
+        && request.resource.data.finalValue >= 0
+        && request.resource.data.finalValue <= 100000000
+        && request.resource.data.profitPercent is number
+        && request.resource.data.timestamp is number;
+      allow update, delete: if false;
     }
-    // Advanced mode leaderboard: per-weekly-seed scores (public game)
+
+    // Advanced mode leaderboard: public read, append-only validated create per weekly seed
     match /leaderboard_advanced/{docId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll(['seed', 'teamName', 'finalValue', 'returnPct', 'timestamp'])
+        && request.resource.data.seed is number
+        && request.resource.data.teamName is string
+        && request.resource.data.teamName.size() > 0
+        && request.resource.data.teamName.size() <= 100
+        && request.resource.data.finalValue is number
+        && request.resource.data.finalValue >= 0
+        && request.resource.data.finalValue <= 100000000
+        && request.resource.data.returnPct is number
+        && request.resource.data.timestamp is number;
+      allow update, delete: if false;
     }
   }
 }

@@ -70,6 +70,7 @@ export interface LiquidationEvent {
   percentLiquidated: number;
   valueLost: number;
   reason: string;
+  reasonEn?: string;
 }
 
 export interface YearResult {
@@ -81,6 +82,7 @@ export interface YearResult {
   sectorSummary: Record<Sector, number>;
   sectorWeights: Partial<Record<Sector, number>>;
   diversificationPenalty: number;
+  startValue?: number;
   totalPortfolioReturn: number;
   totalPortfolioValue: number;
   dividendsPaid: number;
@@ -112,6 +114,7 @@ export interface PortfolioHolding {
   assetId: string;
   shares: number;
   valueAtStart: number;
+  costBasis?: number;
 }
 
 export interface SimulationInput {

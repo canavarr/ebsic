@@ -6,12 +6,12 @@ import { useLang } from '../../contexts/LangContext';
 import { T } from '../../contexts/translations';
 import { getAssetDisplay, getSectorLabel } from '@/lib/assetDisplay';
 
-const MACRO_LABELS: Record<MacroState, { label: string; bgColor: string }> = {
-  GOOD_GROWTH: { label: 'Majanduskasv', bgColor: C.creamy },
-  NEUTRAL: { label: 'Neutraalne', bgColor: '#e8eaef' },
-  RECESSION: { label: 'Majanduslangus', bgColor: C.creamy },
-  CRISIS: { label: 'Kriis', bgColor: C.creamy },
-  INFLATION_SHOCK: { label: 'Inflatsiooni šokk', bgColor: C.creamy },
+const MACRO_LABELS: Record<MacroState, { label: string; labelEn: string; bgColor: string }> = {
+  GOOD_GROWTH: { label: 'Majanduskasv', labelEn: 'Economic growth', bgColor: C.creamy },
+  NEUTRAL: { label: 'Neutraalne', labelEn: 'Neutral', bgColor: '#e8eaef' },
+  RECESSION: { label: 'Majanduslangus', labelEn: 'Recession', bgColor: C.creamy },
+  CRISIS: { label: 'Kriis', labelEn: 'Crisis', bgColor: C.creamy },
+  INFLATION_SHOCK: { label: 'Inflatsiooni šokk', labelEn: 'Inflation shock', bgColor: C.creamy },
 };
 
 interface EventsScreenProps {
@@ -19,12 +19,15 @@ interface EventsScreenProps {
   previousValue: number;
   onContinue: () => void;
   isLastYear: boolean;
+  isSubmitting?: boolean;
 }
 
-export default function EventsScreen({ yearResult, previousValue, onContinue, isLastYear }: EventsScreenProps) {
+export default function EventsScreen({ yearResult, previousValue, onContinue, isLastYear, isSubmitting }: EventsScreenProps) {
   const { lang } = useLang();
   const t = T[lang];
+  const locale = lang === 'en' ? 'en-IE' : 'et-EE';
   const macro = MACRO_LABELS[yearResult.macroState];
+  const macroLabel = lang === 'en' ? macro.labelEn : macro.label;
   const returnPct = (yearResult.totalPortfolioReturn * 100).toFixed(1);
   const isPositive = yearResult.totalPortfolioReturn >= 0;
   const assetMap = new Map(ASSET_CATALOG.map(a => [a.id, a]));
@@ -57,7 +60,7 @@ export default function EventsScreen({ yearResult, previousValue, onContinue, is
             background: macro.bgColor, color: C.navy,
             fontSize: 14, fontWeight: 700,
           }}>
-            {macro.label}
+            {macroLabel}
           </div>
         </motion.div>
 
@@ -80,10 +83,10 @@ export default function EventsScreen({ yearResult, previousValue, onContinue, is
                   </span>
                 </div>
                 <p style={{ ...F, fontSize: 13, color: C.slate, margin: '0 0 6px', lineHeight: 1.5 }}>
-                  {liq.reason}
+                  {lang === 'en' && liq.reasonEn ? liq.reasonEn : liq.reason}
                 </p>
                 <div style={{ ...F, fontSize: 13, fontWeight: 700, color: C.tan }}>
-                  {t.advLost}: {formatCurrency(liq.valueLost)} ({liq.percentLiquidated.toFixed(0)}% {t.advOfPosition})
+                  {t.advLost}: {formatCurrency(liq.valueLost, locale)} ({liq.percentLiquidated.toFixed(0)}% {t.advOfPosition})
                 </div>
               </div>
             ))}
@@ -142,11 +145,11 @@ export default function EventsScreen({ yearResult, previousValue, onContinue, is
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 24, textAlign: 'center' }}>
             <div>
               <div style={{ ...F, fontSize: 12, fontWeight: 600, color: C.gray, marginBottom: 4 }}>{t.advPrevValue}</div>
-              <div style={{ ...F, fontSize: 20, fontWeight: 700, color: C.slate }}>{formatCurrency(previousValue)}</div>
+              <div style={{ ...F, fontSize: 20, fontWeight: 700, color: C.slate }}>{formatCurrency(previousValue, locale)}</div>
             </div>
             <div>
               <div style={{ ...F, fontSize: 12, fontWeight: 600, color: C.gray, marginBottom: 4 }}>{t.advNewValue}</div>
-              <div style={{ ...F, fontSize: 20, fontWeight: 700, color: C.navy }}>{formatCurrency(yearResult.totalPortfolioValue)}</div>
+              <div style={{ ...F, fontSize: 20, fontWeight: 700, color: C.navy }}>{formatCurrency(yearResult.totalPortfolioValue, locale)}</div>
             </div>
             <div>
               <div style={{ ...F, fontSize: 12, fontWeight: 600, color: C.gray, marginBottom: 4 }}>{t.advReturnLabel}</div>
@@ -157,7 +160,15 @@ export default function EventsScreen({ yearResult, previousValue, onContinue, is
           </div>
           {yearResult.dividendsPaid > 0 && (
             <div style={{ ...F, fontSize: 13, color: C.gray, textAlign: 'center', marginTop: 12 }}>
-              {t.advDividends}: {formatCurrency(yearResult.dividendsPaid)}
+              {t.advDividends}: {formatCurrency(yearResult.dividendsPaid, locale)}
+            </div>
+          )}
+          {yearResult.diversificationPenalty < 0 && (
+            <div style={{
+              ...F, fontSize: 13, fontWeight: 700, color: C.red, textAlign: 'center', marginTop: 12,
+              padding: '8px 14px', background: '#FDF2F2', border: '1px solid #F5C6C6', borderRadius: 8,
+            }}>
+              {t.advDiversificationPenalty}: {(yearResult.diversificationPenalty * 100).toFixed(1)}%
             </div>
           )}
           {!isLastYear && (
@@ -292,10 +303,12 @@ export default function EventsScreen({ yearResult, previousValue, onContinue, is
         >
           <button
             onClick={onContinue}
+            disabled={isSubmitting}
             style={{
 ...F, padding: '15px 56px', background: C.creamy, color: C.buttonBlue, border: 'none', borderRadius: 12,
-                fontSize: 16, fontWeight: 700, cursor: 'pointer',
+                fontSize: 16, fontWeight: 700, cursor: isSubmitting ? 'not-allowed' : 'pointer',
               display: 'inline-flex', alignItems: 'center', gap: 10,
+              opacity: isSubmitting ? 0.65 : 1,
             }}
           >
             {isLastYear ? `${t.advSeeResults} →` : t.advNextYearToYear.replace('{year}', String(yearResult.year + 1)) + ' →'}

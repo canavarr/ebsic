@@ -9,18 +9,19 @@ export interface ScoreBreakdown {
   rankLevel: number;            // 1-5
 }
 
-const RANKS: { min: number; label: string; level: number }[] = [
-  { min: 80, label: 'Fondihaldurite kuningas', level: 5 },
-  { min: 60, label: 'Turuhai', level: 4 },
-  { min: 40, label: 'Kogenud investor', level: 3 },
-  { min: 20, label: 'Arenev kaupleja', level: 2 },
-  { min: 0, label: 'Algaja investor', level: 1 },
+const RANKS: { min: number; label: string; labelEn: string; level: number }[] = [
+  { min: 80, label: 'Fondihaldurite kuningas', labelEn: 'Fund Manager King', level: 5 },
+  { min: 60, label: 'Turuhai', labelEn: 'Market Shark', level: 4 },
+  { min: 40, label: 'Kogenud investor', labelEn: 'Experienced Investor', level: 3 },
+  { min: 20, label: 'Arenev kaupleja', labelEn: 'Rising Trader', level: 2 },
+  { min: 0, label: 'Algaja investor', labelEn: 'Beginner Investor', level: 1 },
 ];
 
 export function calculateScore(
   years: YearResult[],
   finalPortfolioValue: number,
   totalInvested: number,
+  lang: 'et' | 'en' = 'et',
 ): ScoreBreakdown {
   // 1. Return score (-8 to 40): total return over the game
   // Gains: 0% → 0 pts, 50% → 20 pts, 100%+ → 40 pts
@@ -74,7 +75,7 @@ export function calculateScore(
     diversificationScore,
     consistencyScore,
     totalScore,
-    rank: rankEntry.label,
+    rank: lang === 'en' ? rankEntry.labelEn : rankEntry.label,
     rankLevel: rankEntry.level,
   };
 }

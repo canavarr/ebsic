@@ -14,6 +14,7 @@ interface ResearchPanelProps {
 export default function ResearchPanel({ cost, canAfford, hint, onPurchase, isLastYear }: ResearchPanelProps) {
   const { lang } = useLang();
   const t = T[lang];
+  const locale = lang === 'en' ? 'en-IE' : 'et-EE';
   if (isLastYear) return null;
 
   return (
@@ -61,7 +62,7 @@ export default function ResearchPanel({ cost, canAfford, hint, onPurchase, isLas
               whiteSpace: 'nowrap' as const, flexShrink: 0,
             }}
           >
-            {t.advResearchBuy} ({formatCurrencyShort(cost)})
+            {t.advResearchBuy} ({formatCurrencyShort(cost, locale)})
           </button>
         )}
       </div>
